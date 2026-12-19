@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🗳 Управление приоритетами</title>
+<style>
+  :root {
+    --bg: #0f1220; --panel: #1a1f35; --accent: #ffb347; --accent2: #ff6b9d;
+    --text: #e8eaf6; --muted: #8892b0;
+  }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(ellipse at top, #1a1f35 0%, #0f1220 70%);
+    color: var(--text); min-height: 100vh; padding: 20px;
+  }
+  .container { max-width: 800px; margin: 0 auto; }
+  .panel {
+    background: var(--panel); border-radius: 16px; padding: 20px;
+    box-shadow: 0 8px 32px rgba(0,0,0,.4); margin-bottom: 20px;
+  }
+  h1 {
+    text-align: center;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: .9em; }
+  input {
+    width: 100%; padding: 12px; margin-top: 4px; border-radius: 8px;
+    border: 1px solid #2a3050; background: #0f1220; color: var(--text); font-size: 1em;
+  }
+  input:focus { outline: none; border-color: var(--accent); }
+  button {
+    cursor: pointer; padding: 12px 20px; margin-top: 12px; border-radius: 10px;
+    border: none; font-weight: 600; font-size: 1em; width: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    color: #1a1f35; transition: transform .1s, box-shadow .2s;
+  }
+  button:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(255,179,71,.3); }
+  button:active:not(:disabled) { transform: translateY(0); }
+  button:disabled {
+    opacity: 0.5; cursor: not-allowed; transform: none;
+    background: #2a3050; color: var(--muted); box-shadow: none;
+  }
+  .item-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 14px; border-bottom: 1px solid #2a3050; transition: background .2s;
+  }
+  .item-row:hover { background: rgba(255,255,255,0.03); }
+  .item-info { flex: 1; }
+  .item-name { font-weight: bold; font-size: 1.1em; margin-bottom: 4px; }
+  .item-stats { color: var(--muted); font-size: 0.9em; }
+  .item-interest { color: var(--accent); font-weight: 600; }
+  .vote-btn { width: auto; padding: 8px 16px; margin: 0; font-size: 0.9em; }
+  .status { margin-top: 12px; font-size: 0.9em; color: var(--muted); text-align: center; min-height: 20px; }
+  .error { color: #ff6b6b; }
+  .ok { color: #4ade80; }
+  .warning { color: #fbbf24; font-weight: 600; margin-top: 8px; text-align: center; }
+  .search-info { color: var(--muted); font-size: 0.85em; margin-top: 8px; text-align: center; }
+  .highlight { background: rgba(255,179,71,0.3); padding: 2px 4px; border-radius: 4px; }
+  .author-only { display: none; }
+  .author-mode .author-only { display: block; }
+  .suggestion-item {
+    background: rgba(255,179,71,0.1); border: 1px solid rgba(255,179,71,0.3);
+    padding: 12px; border-radius: 8px; margin-bottom: 10px;
+  }
+  .suggestion-actions { display: flex; gap: 8px; margin-top: 8px; }
+  .suggestion-actions button { flex: 1; padding: 8px; margin: 0; font-size: 0.85em; }
+  .btn-approve { background: #4ade80 !important; }
+  .btn-reject { background: #ff6b6b !important; }
+  .password-modal {
+    display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    background: rgba(0,0,0,0.8); z-index: 1000; justify-content: center; align-items: center;
+  }
+  .password-modal.active { display: flex; }
+  .modal-content {
+    background: var(--panel); padding: 30px; border-radius: 16px; max-width: 400px; width: 90%;
+  }
+  .modal-content h2 { margin-top: 0; }
+  .modal-buttons { display: flex; gap: 10px; margin-top: 20px; }
+  .modal-buttons button { flex: 1; }
+</style>
+</head>
+<body>
+
+<div class="container" id="appContainer">
+  <h1>🗳 Управление приоритетами</h1>
+  
+  <div class="panel">
+    <button onclick="showPasswordModal()" id="authorModeBtn">👑 Режим автора</button>
+    <button onclick="loadData()" style="margin-top:10px;">🔄 Загрузить список</button>
+    <div id="status" class="status">Загрузите список для начала работы.</div>
+  </div>
+
+  <div class="panel author-only" id="authorPanel">
+    <h3 style="margin-top:0;">➕ Добавить новую игру</h3>
+    <input type="text" id="newName" placeholder="Название игры" oninput="filterList()">
+    <div id="duplicateWarning" class="warning" style="display:none;">⚠️ Такая игра уже есть в списке!</div>
+    <div id="searchInfo" class="search-info" style="display:none;"></div>
+    <input type="number" id="newInterest" placeholder="Интерес автора (0-10)" value="5">
+    <button id="addBtn" onclick="addItem()">Добавить в список</button>
+  </div>
+
+  <div class="panel" id="userPanel">
+    <h3 style="margin-top:0;">💡 Предложить игру</h3>
+    <input type="text" id="suggestName" placeholder="Название игры для предложения">
+    <button onclick="suggestGame()">📨 Отправить предложение</button>
+    <div style="font-size:0.8em; color:var(--muted); margin-top:8px;">
+      Ваше предложение будет отправлено автору на проверку
+    </div>
+  </div>
+
+  <div class="panel author-only" id="suggestionsPanel">
+    <h3 style="margin-top:0;">📬 Предложения от пользователей</h3>
+    <button onclick="loadSuggestions()">🔄 Обновить предложения</button>
+    <div id="suggestionsContainer" style="margin-top:12px; max-height:400px; overflow-y:auto;">
+      <div style="text-align:center; color:var(--muted);">Нет новых предложений</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3 style="margin-top:0;">📋 Список игр</h3>
+    <input type="text" id="searchList" placeholder="🔍 Поиск в списке..." oninput="filterMainList()">
+    <div id="listContainer" style="max-height: 500px; overflow-y: auto; margin-top:12px;">
+      <div style="text-align:center; color:var(--muted); padding: 20px;">Список пуст или не загружен</div>
+    </div>
+  </div>
+</div>
+
+<div class="password-modal" id="passwordModal">
+  <div class="modal-content">
+    <h2>🔐 Вход в режим автора</h2>
+    <label for="modalPassword">Пароль:</label>
+    <input type="password" id="modalPassword" placeholder="Введите пароль автора">
+    <div id="modalStatus" class="status"></div>
+    <div class="modal-buttons">
+      <button onclick="closePasswordModal()">Отмена</button>
+      <button onclick="checkPassword()">Войти</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================
+// НАСТРОЙКИ - ЗАМЕНИТЕ НА СВОЙ URL СКРИПТА
+// ============================================
+//const GAS_URL = "https://script.google.com/macros/s/YOUR_SCRIPT_ID/exec";
+const GAS_URL = "https://script.google.com/macros/s/AKfycbwS0LISTqWTCIhNWHmGshGeadzRclnMOUuCn8Ii-23y8asaNO9TlWwbGS7jUB0o2AWY/exec";
+// ============================================
+
+let voterToken = localStorage.getItem('voterToken');
+if (!voterToken) {
+  voterToken = 'user_' + Math.random().toString(36).substr(2, 9) + '_' + Date.now();
+  localStorage.setItem('voterToken', voterToken);
+}
+
+let votedRows = JSON.parse(localStorage.getItem('votedRows') || '[]');
+let currentData = [];
+let currentSuggestions = [];
+let authorPassword = '';
+let isAuthorMode = false;
+
+function setStatus(msg, isError = false, isOk = false) {
+  const el = document.getElementById('status');
+  el.textContent = msg;
+  el.className = 'status ' + (isError ? 'error' : isOk ? 'ok' : '');
+}
+
+function setModalStatus(msg, isError = false, isOk = false) {
+  const el = document.getElementById('modalStatus');
+  el.textContent = msg;
+  el.className = 'status ' + (isError ? 'error' : isOk ? 'ok' : '');
+}
+
+function showPasswordModal() {
+  if (isAuthorMode) {
+    isAuthorMode = false;
+    document.getElementById('appContainer').classList.remove('author-mode');
+    document.getElementById('authorModeBtn').textContent = '👑 Режим автора';
+    setStatus('Вы вышли из режима автора', false, true);
+    return;
+  }
+  
+  document.getElementById('passwordModal').classList.add('active');
+  document.getElementById('modalPassword').value = '';
+  document.getElementById('modalPassword').focus();
+}
+
+function closePasswordModal() {
+  document.getElementById('passwordModal').classList.remove('active');
+  setModalStatus('');
+}
+
+async function checkPassword() {
+  const password = document.getElementById('modalPassword').value.trim();
+  if (!password) {
+    setModalStatus('Введите пароль', true);
+    return;
+  }
+  
+  setModalStatus('Проверка пароля...');
+  
+  try {
+    const res = await fetch(GAS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ action: 'add', name: '', interest: 0, password: password })
+    });
+    const result = await res.json();
+    
+    if (result.status === 'error' && result.message === 'Неверный пароль автора') {
+      setModalStatus('Неверный пароль', true);
+      return;
+    }
+    
+    authorPassword = password;
+    isAuthorMode = true;
+    document.getElementById('appContainer').classList.add('author-mode');
+    document.getElementById('authorModeBtn').textContent = '🚪 Выйти из режима автора';
+    closePasswordModal();
+    setStatus('Вы вошли в режим автора', false, true);
+  } catch (e) {
+    setModalStatus('Ошибка проверки пароля', true);
+    console.error(e);
+  }
+}
+
+async function loadData() {
+  setStatus('Загрузка данных...');
+  try {
+    const res = await fetch(GAS_URL + '?t=' + Date.now());
+    if (!res.ok) throw new Error('Ошибка сети: HTTP ' + res.status);
+    const result = await res.json();
+    
+    if (result.status === 'success') {
+      currentData = result.data;
+      renderList(currentData);
+      setStatus(`Загружено игр: ${result.data.length}`, false, true);
+    } else {
+      setStatus('Ошибка: ' + result.message, true);
+    }
+  } catch (e) {
+    setStatus('Ошибка загрузки. Проверьте URL скрипта.', true);
+    console.error(e);
+  }
+}
+
+function filterList() {
+  const searchText = document.getElementById('newName').value.trim().toLowerCase();
+  const warningEl = document.getElementById('duplicateWarning');
+  const infoEl = document.getElementById('searchInfo');
+  const addBtn = document.getElementById('addBtn');
+  
+  if (!searchText) {
+    warningEl.style.display = 'none';
+    infoEl.style.display = 'none';
+    addBtn.disabled = false;
+    return;
+  }
+  
+  const exactMatch = currentData.find(item => 
+    item.name.toLowerCase() === searchText
+  );
+  
+  if (exactMatch) {
+    warningEl.style.display = 'block';
+    addBtn.disabled = true;
+  } else {
+    warningEl.style.display = 'none';
+    addBtn.disabled = false;
+  }
+  
+  const filtered = currentData.filter(item => 
+    item.name.toLowerCase().includes(searchText)
+  );
+  
+  if (filtered.length > 0 && filtered.length < currentData.length) {
+    infoEl.textContent = `Найдено совпадений: ${filtered.length}`;
+    infoEl.style.display = 'block';
+  } else {
+    infoEl.style.display = 'none';
+  }
+}
+
+function filterMainList() {
+  const searchText = document.getElementById('searchList').value.trim().toLowerCase();
+  if (!searchText) {
+    renderList(currentData);
+    return;
+  }
+  
+  const filtered = currentData.filter(item => 
+    item.name.toLowerCase().includes(searchText)
+  );
+  renderList(filtered, searchText);
+}
+
+function renderList(data, highlightText = '') {
+  const container = document.getElementById('listContainer');
+  if (!data || data.length === 0) {
+    container.innerHTML = '<div style="text-align:center; color:var(--muted); padding:20px;">Список пуст</div>';
+    return;
+  }
+
+  let html = '';
+  data.forEach(item => {
+    const hasVoted = votedRows.includes(item.rowIndex);
+    const btnDisabled = hasVoted ? 'disabled' : '';
+    const btnText = hasVoted ? '✓ Проголосовано' : '⬆ Голосовать (+1)';
+    
+    let displayName = escapeHtml(item.name);
+    if (highlightText) {
+      const regex = new RegExp(`(${escapeRegex(highlightText)})`, 'gi');
+      displayName = displayName.replace(regex, '<span class="highlight">$1</span>');
+    }
+    
+    html += `
+      <div class="item-row">
+        <div class="item-info">
+          <div class="item-name">${displayName}</div>
+          <div class="item-stats">
+            Голоса: <b>${item.votes}</b> | 
+            <span class="item-interest">Интерес автора: ${item.interest}</span>
+          </div>
+        </div>
+        <button class="vote-btn" ${btnDisabled} onclick="voteFor(${item.rowIndex}, this)">
+          ${btnText}
+        </button>
+      </div>
+    `;
+  });
+  container.innerHTML = html;
+}
+
+function escapeRegex(string) {
+  return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+async function voteFor(rowIndex, btnElement) {
+  if (votedRows.includes(rowIndex)) return;
+  
+  btnElement.disabled = true;
+  btnElement.textContent = '⏳ Обработка...';
+  
+  try {
+    const res = await fetch(GAS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ action: 'vote', rowIndex: rowIndex, voterToken: voterToken })
+    });
+    const result = await res.json();
+    
+    if (result.status === 'success') {
+      votedRows.push(rowIndex);
+      localStorage.setItem('votedRows', JSON.stringify(votedRows));
+      btnElement.textContent = '✓ Проголосовано';
+      setStatus('Голос успешно добавлен!', false, true);
+      setTimeout(loadData, 1000);
+    } else {
+      btnElement.disabled = false;
+      btnElement.textContent = '⬆ Голосовать (+1)';
+      setStatus('Ошибка: ' + result.message, true);
+    }
+  } catch (e) {
+    btnElement.disabled = false;
+    btnElement.textContent = '⬆ Голосовать (+1)';
+    setStatus('Ошибка сети при голосовании', true);
+  }
+}
+
+async function addItem() {
+  if (!isAuthorMode) {
+    setStatus('Доступ только для автора', true);
+    return;
+  }
+  
+  const name = document.getElementById('newName').value.trim();
+  const interest = document.getElementById('newInterest').value || 0;
+  
+  if (!name) { setStatus('Введите название', true); return; }
+  
+  setStatus('Добавление...');
+  try {
+    const res = await fetch(GAS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ 
+        action: 'add', 
+        name: name, 
+        interest: interest,
+        password: authorPassword
+      })
+    });
+    const result = await res.json();
+    
+    if (result.status === 'success') {
+      document.getElementById('newName').value = '';
+      filterList();
+      setStatus('Игра успешно добавлена!', false, true);
+      setTimeout(loadData, 1000);
+    } else {
+      setStatus('Ошибка: ' + result.message, true);
+    }
+  } catch (e) {
+    setStatus('Ошибка сети при добавлении', true);
+  }
+}
+
+async function suggestGame() {
+  const name = document.getElementById('suggestName').value.trim();
+  if (!name) { setStatus('Введите название игры', true); return; }
+  
+  setStatus('Отправка предложения...');
+  try {
+    const res = await fetch(GAS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ action: 'suggest', name: name, voterToken: voterToken })
+    });
+    const result = await res.json();
+    
+    if (result.status === 'success') {
+      document.getElementById('suggestName').value = '';
+      setStatus('Предложение отправлено автору на проверку!', false, true);
+    } else {
+      setStatus('Ошибка: ' + result.message, true);
+    }
+  } catch (e) {
+    setStatus('Ошибка сети при отправке предложения', true);
+  }
+}
+
+async function loadSuggestions() {
+  if (!isAuthorMode) {
+    setStatus('Доступ только для автора', true);
+    return;
+  }
+  
+  setStatus('Загрузка предложений...');
+  try {
+    const res = await fetch(GAS_URL + '?action=suggestions&t=' + Date.now());
+    if (!res.ok) throw new Error('Ошибка сети');
+    const result = await res.json();
+    
+    if (result.status === 'success') {
+      currentSuggestions = result.data;
+      renderSuggestions();
+      setStatus(`Загружено предложений: ${result.data.length}`, false, true);
+    } else {
+      setStatus('Ошибка: ' + result.message, true);
+    }
+  } catch (e) {
+    setStatus('Ошибка загрузки предложений', true);
+  }
+}
+
+function renderSuggestions() {
+  const container = document.getElementById('suggestionsContainer');
+  if (!currentSuggestions || currentSuggestions.length === 0) {
+    container.innerHTML = '<div style="text-align:center; color:var(--muted);">Нет новых предложений</div>';
+    return;
+  }
+
+  let html = '';
+  currentSuggestions.forEach((suggestion, idx) => {
+    html += `
+      <div class="suggestion-item">
+        <div style="font-weight:bold; font-size:1.1em;">${escapeHtml(suggestion.name)}</div>
+        <div style="color:var(--muted); font-size:0.85em; margin-top:4px;">
+          ${new Date(suggestion.timestamp).toLocaleString('ru-RU')}
+        </div>
+        <div class="suggestion-actions">
+          <button class="btn-approve" onclick="approveSuggestion(${idx})">✓ Одобрить</button>
+          <button class="btn-reject" onclick="rejectSuggestion(${idx})">✗ Отклонить</button>
+        </div>
+      </div>
+    `;
+  });
+  container.innerHTML = html;
+}
+
+async function approveSuggestion(idx) {
+  const suggestion = currentSuggestions[idx];
+  if (!suggestion) return;
+  
+  try {
+    const res = await fetch(GAS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ 
+        action: 'approveSuggestion', 
+        suggestionId: suggestion.id,
+        name: suggestion.name,
+        interest: 5,
+        password: authorPassword
+      })
+    });
+    const result = await res.json();
+    
+    if (result.status === 'success') {
+      setStatus('Предложение одобрено и добавлено в список!', false, true);
+      loadSuggestions();
+      setTimeout(loadData, 1000);
+    } else {
+      setStatus('Ошибка: ' + result.message, true);
+    }
+  } catch (e) {
+    setStatus('Ошибка сети', true);
+  }
+}
+
+async function rejectSuggestion(idx) {
+  const suggestion = currentSuggestions[idx];
+  if (!suggestion) return;
+  
+  try {
+    const res = await fetch(GAS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ 
+        action: 'rejectSuggestion', 
+        suggestionId: suggestion.id,
+        password: authorPassword
+      })
+    });
+    const result = await res.json();
+    
+    if (result.status === 'success') {
+      setStatus('Предложение отклонено', false, true);
+      loadSuggestions();
+    } else {
+      setStatus('Ошибка: ' + result.message, true);
+    }
+  } catch (e) {
+    setStatus('Ошибка сети', true);
+  }
+}
+
+function escapeHtml(text) {
+  if (!text) return '';
+  return text.toString().replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// Автозагрузка при открытии страницы
+loadData();
+</script>
+</body>
+</html>
