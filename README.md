@@ -1,3 +1,3 @@
 ﻿# wantedstream
 
- [www](#)
+ [Пример работы приложения](https://woodsleaf.github.io/wantedstream/)
