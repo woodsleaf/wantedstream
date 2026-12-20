@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🗳 Управление списком и голосование</title>
+<style>
+  :root {
+    --bg: #0f1220; --panel: #1a1f35; --accent: #ffb347; --accent2: #ff6b9d;
+    --text: #e8eaf6; --muted: #8892b0;
+  }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(ellipse at top, #1a1f35 0%, #0f1220 70%);
+    color: var(--text); min-height: 100vh; padding: 20px;
+  }
+  .container { max-width: 800px; margin: 0 auto; }
+  .panel {
+    background: var(--panel); border-radius: 16px; padding: 20px;
+    box-shadow: 0 8px 32px rgba(0,0,0,.4); margin-bottom: 20px;
+  }
+  h1 {
+    text-align: center;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  label { display: block; margin: 8px 0 4px; color: var(--muted); font-size: .9em; }
+  input {
+    width: 100%; padding: 12px; margin-top: 4px; border-radius: 8px;
+    border: 1px solid #2a3050; background: #0f1220; color: var(--text); font-size: 1em;
+  }
+  input:focus { outline: none; border-color: var(--accent); }
+  button {
+    cursor: pointer; padding: 12px 20px; margin-top: 12px; border-radius: 10px;
+    border: none; font-weight: 600; font-size: 1em; width: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    color: #1a1f35; transition: transform .1s, box-shadow .2s;
+  }
+  button:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(255,179,71,.3); }
+  button:active { transform: translateY(0); }
+  button:disabled {
+    opacity: 0.5; cursor: not-allowed; transform: none;
+    background: #2a3050; color: var(--muted); box-shadow: none;
+  }
+  .item-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 14px; border-bottom: 1px solid #2a3050; transition: background .2s;
+  }
+  .item-row:hover { background: rgba(255,255,255,0.03); }
+  .item-info { flex: 1; }
+  .item-name { font-weight: bold; font-size: 1.1em; margin-bottom: 4px; }
+  .item-stats { color: var(--muted); font-size: 0.9em; }
+  .vote-btn { width: auto; padding: 8px 16px; margin: 0; font-size: 0.9em; }
+  .status { margin-top: 12px; font-size: 0.9em; color: var(--muted); text-align: center; min-height: 20px; }
+  .error { color: #ff6b6b; }
+  .ok { color: #4ade80; }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <h1>🗳 Управление приоритетами</h1>
+  
+  <div class="panel">
+    <label for="gasUrl">URL Google Apps Script (Web App):</label>
+    <input type="text" id="gasUrl" placeholder="https://script.google.com/macros/s/.../exec">
+    <button onclick="loadData()">🔄 Загрузить список</button>
+    <div id="status" class="status">Введите URL скрипта и нажмите загрузить.</div>
+  </div>
+
+  <div class="panel">
+    <h3 style="margin-top:0;">➕ Добавить новую запись</h3>
+    <input type="text" id="newName" placeholder="Название (игра, задача, идея)">
+    <input type="number" id="newInterest" placeholder="Базовый интерес (0-10)" value="5">
+    <button onclick="addItem()">Добавить в список</button>
+  </div>
+
+  <div class="panel">
+    <h3 style="margin-top:0;">📋 Список (голосование повышает приоритет)</h3>
+    <div id="listContainer" style="max-height: 500px; overflow-y: auto;">
+      <div style="text-align:center; color:var(--muted); padding: 20px;">Список пуст или не загружен</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// 1. Генерируем уникальный токен пользователя при первом визите
+let voterToken = localStorage.getItem('voterToken');
+if (!voterToken) {
+  voterToken = 'user_' + Math.random().toString(36).substr(2, 9) + '_' + Date.now();
+  localStorage.setItem('voterToken', voterToken);
+}
+
+// 2. Храним локально индексы строк, за которые этот браузер уже голосовал
+let votedRows = JSON.parse(localStorage.getItem('votedRows') || '[]');
+
+let gasUrl = localStorage.getItem('gasUrl') || '';
+if (gasUrl) document.getElementById('gasUrl').value = gasUrl;
+
+function setStatus(msg, isError = false, isOk = false) {
+  const el = document.getElementById('status');
+  el.textContent = msg;
+  el.className = 'status ' + (isError ? 'error' : isOk ? 'ok' : '');
+}
+
+async function loadData() {
+  const url = document.getElementById('gasUrl').value.trim();
+  if (!url) { setStatus('Введите URL Google Apps Script', true); return; }
+  localStorage.setItem('gasUrl', url);
+  gasUrl = url;
+
+  setStatus('Загрузка данных...');
+  try {
+    // Добавляем timestamp, чтобы браузер не кэшировал GET-запрос
+    const res = await fetch(url + '?t=' + Date.now());
+    if (!res.ok) throw new Error('Ошибка сети: HTTP ' + res.status);
+    const result = await res.json();
+    
+    if (result.status === 'success') {
+      renderList(result.data);
+      setStatus(`Загружено записей: ${result.data.length}`, false, true);
+    } else {
+      setStatus('Ошибка: ' + result.message, true);
+    }
+  } catch (e) {
+    setStatus('Ошибка загрузки. Проверьте URL и права доступа (Доступ: Все).', true);
+    console.error(e);
+  }
+}
+
+function renderList(data) {
+  const container = document.getElementById('listContainer');
+  if (!data || data.length === 0) {
+    container.innerHTML = '<div style="text-align:center; color:var(--muted); padding:20px;">Список пуст</div>';
+    return;
+  }
+
+  let html = '';
+  data.forEach(item => {
+    const hasVoted = votedRows.includes(item.rowIndex);
+    const btnDisabled = hasVoted ? 'disabled' : '';
+    const btnText = hasVoted ? '✓ Проголосовано' : '⬆ Голосовать (+1)';
+    
+    html += `
+      <div class="item-row">
+        <div class="item-info">
+          <div class="item-name">${escapeHtml(item.name)}</div>
+          <div class="item-stats">Голоса: <b>${item.votes}</b> | Интерес: ${item.interest}</div>
+        </div>
+        <button class="vote-btn" ${btnDisabled} onclick="voteFor(${item.rowIndex}, this)">
+          ${btnText}
+        </button>
+      </div>
+    `;
+  });
+  container.innerHTML = html;
+}
+
+async function voteFor(rowIndex, btnElement) {
+  if (votedRows.includes(rowIndex)) return; // Мгновенная локальная защита
+  
+  btnElement.disabled = true;
+  btnElement.textContent = '⏳ Обработка...';
+  
+  try {
+    // text/plain критически важен для обхода CORS preflight в Google Apps Script
+    const res = await fetch(gasUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ action: 'vote', rowIndex: rowIndex, voterToken: voterToken })
+    });
+    const result = await res.json();
+    
+    if (result.status === 'success') {
+      votedRows.push(rowIndex);
+      localStorage.setItem('votedRows', JSON.stringify(votedRows));
+      btnElement.textContent = '✓ Проголосовано';
+      setStatus('Голос успешно добавлен!', false, true);
+      // Перезагружаем данные через 1 сек, чтобы обновить цифры у всех
+      setTimeout(loadData, 1000);
+    } else {
+      btnElement.disabled = false;
+      btnElement.textContent = '⬆ Голосовать (+1)';
+      setStatus('Ошибка: ' + result.message, true);
+    }
+  } catch (e) {
+    btnElement.disabled = false;
+    btnElement.textContent = '⬆ Голосовать (+1)';
+    setStatus('Ошибка сети при голосовании', true);
+  }
+}
+
+async function addItem() {
+  const name = document.getElementById('newName').value.trim();
+  const interest = document.getElementById('newInterest').value || 0;
+  
+  if (!name) { setStatus('Введите название', true); return; }
+  
+  setStatus('Добавление...');
+  try {
+    const res = await fetch(gasUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({ action: 'add', name: name, interest: interest })
+    });
+    const result = await res.json();
+    
+    if (result.status === 'success') {
+      document.getElementById('newName').value = '';
+      setStatus('Запись успешно добавлена!', false, true);
+      setTimeout(loadData, 1000);
+    } else {
+      setStatus('Ошибка: ' + result.message, true);
+    }
+  } catch (e) {
+    setStatus('Ошибка сети при добавлении', true);
+  }
+}
+
+function escapeHtml(text) {
+  if (!text) return '';
+  return text.toString().replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+// Автозагрузка, если URL уже был сохранен ранее
+if (gasUrl) loadData();
+</script>
+</body>
+</html>

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Выбор с приоритетом</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; max-width: 800px; margin: 20px auto; padding: 0 20px; background: #f5f5f5; }
+    .container { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+    th, td { border: 1px solid #e0e0e0; padding: 10px; text-align: left; }
+    th { background-color: #f8f9fa; font-weight: 600; }
+    button { padding: 8px 16px; cursor: pointer; border: none; border-radius: 4px; font-size: 14px; transition: background 0.2s; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: #007bff; color: white; }
+    .btn-primary:hover:not(:disabled) { background: #0056b3; }
+    .btn-success { background: #28a745; color: white; font-weight: bold; }
+    .btn-success:hover { background: #218838; }
+    .add-form { margin-bottom: 20px; padding: 15px; background: #f8f9fa; border-radius: 8px; display: flex; gap: 10px; }
+    .add-form input { flex: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+    .error { color: #dc3545; font-size: 14px; }
+    .success { color: #28a745; font-size: 14px; }
+    #result { margin-top: 20px; padding: 15px; background: #e8f5e9; border-left: 4px solid #28a745; font-size: 1.2em; font-weight: bold; color: #2e7d32; display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>🎯 Список с приоритетами</h2>
+    
+    <div class="add-form">
+      <input type="text" id="newItemName" placeholder="Введите новый элемент..." maxlength="50">
+      <button class="btn-primary" onclick="addItem()">Добавить</button>
+    </div>
+    <div id="addMessage" style="margin-bottom: 10px;"></div>
+
+    <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+      <button class="btn-primary" onclick="loadData()">🔄 Обновить список</button>
+      <button class="btn-success" onclick="pickRandom()" style="margin-left: auto;">🎲 Выбрать случайный</button>
+    </div>
+    
+    <div id="result"></div>
+
+    <table id="dataTable">
+      <thead>
+        <tr>
+          <th style="width: 50%">Элемент</th>
+          <th style="width: 20%">Вес (голоса)</th>
+          <th style="width: 30%">Действие</th>
+        </tr>
+      </thead>
+      <tbody id="tableBody">
+        <tr><td colspan="3" style="text-align:center;">Загрузка...</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <script>
+    // ⚠️ ВСТАВЬТЕ СЮДА ВАШ URL ВЕБ-ПРИЛОЖЕНИЯ GOOGLE APPS SCRIPT
+    //const WEB_APP_URL = 'https://script.google.com/macros/s/ВАШ_ДЛИННЫЙ_ID/exec';
+    const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbzADdKVyw9DGRo7fBRXabR_6VpEvf9lmLWcKplemMY3OHnbsYOPMgIPCVvOw6iPUC7x/exec';
+
+    let currentData = [];
+
+    async function loadData() {
+      const tbody = document.getElementById('tableBody');
+      tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;">Загрузка...</td></tr>';
+      document.getElementById('result').style.display = 'none';
+      
+      try {
+        const response = await fetch(WEB_APP_URL);
+        currentData = await response.json();
+        renderTable();
+      } catch (error) {
+        tbody.innerHTML = `<tr><td colspan="3" class="error" style="text-align:center;">Ошибка загрузки: ${error.message}</td></tr>`;
+      }
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('tableBody');
+      tbody.innerHTML = '';
+      
+      if (currentData.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;">Список пуст. Добавьте первый элемент!</td></tr>';
+        return;
+      }
+
+      currentData.forEach(item => {
+        const tr = document.createElement('tr');
+        // Защита от спама: проверяем localStorage по нижнему регистру имени
+        const hasVoted = localStorage.getItem('voted_' + item.name.toLowerCase());
+        
+        tr.innerHTML = `
+          <td>${escapeHtml(item.name)}</td>
+          <td><strong>${item.weight}</strong></td>
+          <td>
+            <button 
+              class="btn-primary"
+              onclick="vote('${item.name.replace(/'/g, "\\'")}')" 
+              ${hasVoted ? 'disabled' : ''}
+              title="${hasVoted ? 'Вы уже голосовали за этот элемент в этом браузере' : 'Увеличить приоритет на 1'}">
+              ${hasVoted ? '✓ Проголосовано' : '+1 Голос'}
+            </button>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function addItem() {
+      const nameInput = document.getElementById('newItemName');
+      const name = nameInput.value.trim();
+      const msg = document.getElementById('addMessage');
+      
+      if (!name) {
+        msg.textContent = '⚠️ Введите имя элемента!';
+        msg.className = 'error';
+        return;
+      }
+      
+      msg.textContent = 'Добавление...';
+      msg.className = '';
+      
+      try {
+        // text/plain используется намеренно, чтобы избежать CORS preflight (OPTIONS) запросов, 
+        // которые Google Apps Script обрабатывает некорректно
+        const response = await fetch(WEB_APP_URL, {
+          method: 'POST',
+          body: JSON.stringify({ action: 'add', name: name })
+        });
+        const result = await response.json();
+        
+        if (result.status === 'success') {
+          msg.textContent = '✅ ' + result.message;
+          msg.className = 'success';
+          nameInput.value = '';
+          loadData();
+        } else {
+          msg.textContent = '❌ ' + result.message;
+          msg.className = 'error';
+        }
+      } catch (error) {
+        msg.textContent = '❌ Ошибка сети';
+        msg.className = 'error';
+      }
+    }
+
+    async function vote(name) {
+      if (localStorage.getItem('voted_' + name.toLowerCase())) {
+        alert('Вы уже голосовали за этот элемент!');
+        return;
+      }
+
+      // Визуально блокируем кнопку сразу для лучшего UX
+      const buttons = document.querySelectorAll('button');
+      buttons.forEach(btn => {
+        if (btn.textContent.includes(name)) btn.disabled = true;
+      });
+
+      try {
+        const response = await fetch(WEB_APP_URL, {
+          method: 'POST',
+          body: JSON.stringify({ action: 'vote', name: name })
+        });
+        const result = await response.json();
+        
+        if (result.status === 'success') {
+          // Записываем в localStorage метку о голосовании
+          localStorage.setItem('voted_' + name.toLowerCase(), 'true');
+          loadData(); 
+        } else {
+          alert('Ошибка: ' + result.message);
+          loadData(); // Возвращаем кнопку в исходное состояние
+        }
+      } catch (error) {
+        alert('Ошибка сети при голосовании');
+        loadData();
+      }
+    }
+
+    function pickRandom() {
+      if (currentData.length === 0) return;
+      
+      // Фильтруем элементы с весом > 0
+      const weightedList = currentData.filter(item => item.weight > 0);
+      if (weightedList.length === 0) {
+        showResult('⚠️ Нет элементов с положительным весом');
+        return;
+      }
+
+      // Алгоритм взвешенного случайного выбора (как в вашем GitHub-примере)
+      const totalWeight = weightedList.reduce((sum, item) => sum + item.weight, 0);
+      let random = Math.random() * totalWeight;
+      
+      let selected = weightedList[0];
+      for (const item of weightedList) {
+        random -= item.weight;
+        if (random <= 0) {
+          selected = item;
+          break;
+        }
+      }
+      
+      showResult(`🎉 Выбрано: <span style="font-size:1.3em">${escapeHtml(selected.name)}</span> (Вес: ${selected.weight})`);
+    }
+
+    function showResult(html) {
+      const res = document.getElementById('result');
+      res.innerHTML = html;
+      res.style.display = 'block';
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // Загружаем данные при старте страницы
+    loadData();
+  </script>
+</body>
+</html>
