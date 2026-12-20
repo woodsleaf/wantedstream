@@ -1,6 +1,6 @@
 ﻿# wantedstream
 
-Рабочая версия с разделением клиентского и админского фронтеда `index.html`
+Рабочая версия с разделением клиентского и админского фронта `index.html`
 
 [Пример работы](https://woodsleaf.github.io/wantedstream/index.html)
 
